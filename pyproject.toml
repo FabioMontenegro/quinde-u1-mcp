@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "quinde-u1-mcp"
+version = "0.4.0"
+description = "Servidor MCP para preparar, laminar, costear e imprimir modelos 3D en la Snapmaker U1"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "Fabio Montenegro" }]
+dependencies = [
+  "mcp>=1.2",
+  "numpy>=1.24",
+  "lxml>=4.9",
+  "shapely>=2.0",
+  "scipy>=1.10",
+  "httpx>=0.25",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+quinde-u1-mcp = "quinde_u1_mcp.server:main"
+quinde-u1-mcp-vigilante = "quinde_u1_mcp.notifier:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/quinde_u1_mcp"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/quinde_u1_mcp/resources/u1_project_settings.json" = "quinde_u1_mcp/resources/u1_project_settings.json"
+"src/quinde_u1_mcp/resources/filament_keys.json" = "quinde_u1_mcp/resources/filament_keys.json"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

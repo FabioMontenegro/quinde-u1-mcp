@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+build/
+*.egg-info/
+.venv/
+# Third-party models stay out of the repo (licensing)
+*.3mf
+*.gcode
+*.stl
+catalogo.sqlite
+
+# Agent tooling
+.atl/
+
+# Local secrets and settings
+.env
+config.toml

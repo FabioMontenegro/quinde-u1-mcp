@@ -1,0 +1,46 @@
+# Copia este archivo a %APPDATA%\quinde-u1-mcp\config.toml y ajústalo.
+carpeta_trabajo = "C:/Users/TU_USUARIO/quinde-u1-mcp"
+
+[impresora]
+# Ruta de Snapmaker Orca (si se omite, se busca en Archivos de programa).
+orca_exe = "C:/Program Files/Snapmaker Orca/snapmaker-orca.exe"
+ip = "192.168.1.50"        # IP de la U1 (la ves en la pantalla de la impresora o en tu router)
+moonraker_puerto = 7125
+
+# Lo que tiene cargado cada cabezal. Actualízalo cuando cambies un carrete.
+[[cabezales]]
+numero = 1
+color = "amarillo"
+hex = "#F5C800"
+precio_kg = 90000
+
+[[cabezales]]
+numero = 2
+color = "rojo"
+hex = "#C8102E"
+precio_kg = 90000
+
+[[cabezales]]
+numero = 3
+color = "blanco"
+hex = "#FFFFFF"
+precio_kg = 90000
+
+[[cabezales]]
+numero = 4
+color = "negro"
+hex = "#000000"
+perfil = "Snapmaker PLA SnapSpeed @U1"   # Elegoo Rapid PLA+
+temperatura = 215
+precio_kg = 85000
+
+[costos]
+moneda = "COP"
+kwh_precio = 900          # tarifa de energía por kWh
+potencia_w = 150          # consumo medio de la U1 imprimiendo PLA
+desgaste_hora = 800       # amortización: precio de la impresora / horas de vida útil
+tasa_fallo = 0.10         # 10 % extra por impresiones fallidas
+mano_obra_fija = 3000     # quitar soportes, limpiar, revisar (por unidad)
+empaque = 2000            # por unidad
+comision_plataforma = 0.0 # p. ej. 0.10 si vendes por una plataforma con 10 % de comisión
+multiplicador = 2.5       # precio sugerido = costo por unidad × multiplicador
