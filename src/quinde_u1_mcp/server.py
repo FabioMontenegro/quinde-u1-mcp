@@ -382,6 +382,30 @@ def historial_u1(limite: int = 20) -> list:
     return Printer(_cfg()).history(limite)
 
 
+HISTORY_ALL = 10000  # enough for the whole Moonraker history
+
+
+@tool
+def resumen_u1(archivo: Optional[str] = None, desde: Optional[str | float] = None, hasta: Optional[str | float] = None,
+               estado: Optional[str] = None) -> dict:
+    """Totales del historial de impresiones de la U1, ya calculados (solo lectura). Úsala para totales, sumas
+    o promedios del historial en vez de sumar historial_u1: cuántas impresiones, cuántas horas, cuánto filamento.
+    archivo: texto que contiene el nombre, sin distinguir mayúsculas ("barco" junta barcos.gcode y barco-solo.gcode).
+    desde / hasta: fecha ISO (2026-12-01; "hasta" incluye ese día) o epoch. estado: p. ej. "completed".
+    Devuelve impresiones por estado, horas imprimiendo, horas reales, metros de filamento según la impresora,
+    gramos según el G-code, por_archivo (los 15 con más horas; el resto suma en "otros") y la primera y última
+    fecha. Horas con 1 decimal. Si hay una impresión en curso, suma su tiempo actual y lo indica."""
+    from .history import summarize_history
+    from .moonraker import Printer
+
+    pr = Printer(_cfg())
+    jobs = pr.history(HISTORY_ALL)
+    in_progress = any(j.get("estado") == "in_progress" for j in jobs)
+    current = pr.status().get("tiempo_imprimiendo_s") if in_progress else None
+    return summarize_history(jobs, archivo=archivo, desde=desde, hasta=hasta, estado=estado,
+                             tiempo_en_curso_s=current)
+
+
 LOGS = {"klippy": "klippylogs/klippy.log", "klippy.1": "klippylogs/klippy.log.1", "moonraker": "moonraker.log"}
 
 
