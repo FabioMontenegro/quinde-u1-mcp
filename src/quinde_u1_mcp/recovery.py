@@ -67,24 +67,37 @@ def parse_power_loss(log_text: str) -> Optional[Dict]:
     return info
 
 
-def parse_print_exit(log_text: str) -> Optional[Dict]:
-    """Última vez que el firmware detuvo una impresión (p. ej. pausa por un error de cabezal), o None."""
+def same_file(name: Optional[str], wanted: str) -> bool:
+    """True when a G-code file name matches what the user asked for (case and .gcode ignored)."""
+    if not name:
+        return False
+    a, b = Path(name).name.lower(), Path(wanted).name.lower()
+    return a == b or a.removesuffix(".gcode") == b.removesuffix(".gcode")
+
+
+def parse_print_exit(log_text: str, archivo: Optional[str] = None) -> Optional[Dict]:
+    """Última vez que el firmware salió de una impresión (detenida por un error o cancelada, o terminada), o None.
+    Con ``archivo``, la última salida de ese archivo."""
     lines = log_text.splitlines()
     exits = [i for i, l in enumerate(lines) if "Exiting SD card print, lines=" in l]
-    if not exits:
-        return None
-    e = exits[-1]
-    m = re.search(r"lines=(\d+).*file_position=(\d+)", lines[e])
-    path = next((l.split("file: ", 1)[1].strip() for l in lines[e + 1:e + 4] if ":file: " in l), None)
-    reason = None
-    for l in reversed(lines[max(0, e - 40):e]):
-        r = re.search(r"Raising exception: id:(\d+) index:(\d+) code:(\d+).*message: (.+)$", l)
-        if r:
-            reason = f"{r.group(4).strip()} (error {r.group(1)}-{r.group(2)}-{r.group(3)})"
-            break
-    return {"evento": "impresion_detenida", "hora_utc": lines[e][:18], "archivo": Path(path).name if path else None,
-            "linea": int(m.group(1)) if m else None, "byte": int(m.group(2)) if m else None,
-            "herramienta": None, "fallo": reason}
+    for e in reversed(exits):
+        finished = next((l.split("print, file: ", 1)[1].strip() for l in lines[max(0, e - 3):e]
+                         if "Finished SD card print, file: " in l), None)
+        path = finished or next((l.split("file: ", 1)[1].strip() for l in lines[e + 1:e + 4] if ":file: " in l), None)
+        name = Path(path).name if path else None
+        if archivo and not same_file(name, archivo):
+            continue
+        m = re.search(r"lines=(\d+).*file_position=(\d+)", lines[e])
+        reason = None
+        for l in reversed(lines[max(0, e - 40):e]):
+            r = re.search(r"Raising exception: id:(\d+) index:(\d+) code:(\d+).*message: (.+)$", l)
+            if r:
+                reason = f"{r.group(4).strip()} (error {r.group(1)}-{r.group(2)}-{r.group(3)})"
+                break
+        return {"evento": "impresion_terminada" if finished else "impresion_detenida", "hora_utc": lines[e][:18],
+                "archivo": name, "linea": int(m.group(1)) if m else None, "byte": int(m.group(2)) if m else None,
+                "herramienta": None, "fallo": reason}
+    return None
 
 
 def locate_offset(path: str | Path, offset: int) -> Dict:

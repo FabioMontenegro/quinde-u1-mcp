@@ -100,6 +100,26 @@ def test_parse_print_exit_reads_stop_position_and_reason():
     assert recovery.parse_print_exit("10-24 nothing\n") is None
 
 
+FINISHED_LOG = """12-22 18:51:55.189:Finished SD card print, file: /home/lava/printer_data/gcodes/Barra1.gcode
+12-22 18:51:55.190:Exiting SD card print, lines=0, current_line_gcode=, file_position=682464
+12-22 18:51:55.190:[print_task_config] reset print info
+"""
+
+
+def test_parse_print_exit_marks_a_finished_print():
+    ex = recovery.parse_print_exit(FINISHED_LOG)
+    assert ex["evento"] == "impresion_terminada" and ex["archivo"] == "Barra1.gcode" and ex["byte"] == 682464
+
+
+def test_parse_print_exit_picks_the_requested_file():
+    log = EXIT_LOG + FINISHED_LOG
+    assert recovery.parse_print_exit(log)["archivo"] == "Barra1.gcode"
+    ex = recovery.parse_print_exit(log, archivo="kiki_pla_6h22m.gcode")
+    assert ex["archivo"] == "Kiki_PLA_6h22m.gcode" and ex["evento"] == "impresion_detenida" and ex["byte"] == 18524371
+    assert recovery.parse_print_exit(log, archivo="Kiki_PLA_6h22m")["archivo"] == "Kiki_PLA_6h22m.gcode"
+    assert recovery.parse_print_exit(log, archivo="otro.gcode") is None
+
+
 def test_parse_power_loss_returns_none_without_event():
     assert recovery.parse_power_loss("10-24 12:00:00.000:Stats 1.0: gcodein=0\n") is None
 
@@ -574,6 +594,31 @@ def test_donde_se_detuvo_finds_firmware_stop_without_power_loss(cfg, tmp_path, m
     res = server.donde_se_detuvo()
     assert res["ok"] and res["evento"] == "impresion_detenida" and res["capa"] == 2
     assert "park position" in res["fallo"]
+
+
+def test_donde_se_detuvo_after_a_finished_print(cfg, tmp_path, monkeypatch):
+    from quinde_u1_mcp import server
+
+    fake = FakePrinter({"klippylogs/klippy.log": FINISHED_LOG}, tmp_path / "none")
+    monkeypatch.setattr(server, "_cfg", lambda: cfg)
+    monkeypatch.setattr("quinde_u1_mcp.moonraker.Printer", lambda c: fake)
+    res = server.donde_se_detuvo()
+    assert res["ok"] is False and res["archivo"] == "Barra1.gcode" and "terminó" in res["mensaje"]
+
+
+def test_donde_se_detuvo_finds_an_older_stop_by_file(cfg, tmp_path, monkeypatch):
+    from quinde_u1_mcp import server
+
+    g = _orca_gcode(tmp_path / "j.gcode")
+    off = g.read_bytes().index(b"T1\n")
+    log = EXIT_LOG.replace("Kiki_PLA_6h22m.gcode", "j.gcode").replace("18524371", str(off)) + FINISHED_LOG
+    fake = FakePrinter({"klippylogs/klippy.log": log}, g)
+    monkeypatch.setattr(server, "_cfg", lambda: cfg)
+    monkeypatch.setattr("quinde_u1_mcp.moonraker.Printer", lambda c: fake)
+    res = server.donde_se_detuvo(archivo="j.gcode")
+    assert res["ok"] and res["archivo"] == "j.gcode" and res["capa"] == 2
+    missing = server.donde_se_detuvo(archivo="otro.gcode")
+    assert missing["ok"] is False and "otro.gcode" in missing["mensaje"]
 
 
 def test_donde_se_detuvo_without_power_loss(cfg, tmp_path, monkeypatch):

@@ -425,15 +425,16 @@ def logs_u1(archivo: str = "klippy", lineas: int = 150, buscar: Optional[str] = 
 
 
 @tool
-def donde_se_detuvo() -> dict:
-    """Tras una impresión que se detuvo (pausa del firmware por un error, o corte de luz con recuperación):
-    busca en los logs dónde quedó (archivo, línea, capa, altura Z, cabezal), cuánto filamento se usó y cuánto
-    falta, la causa y si el firmware todavía puede reanudarla. Descarga el G-code a la carpeta de trabajo.
-    Solo lectura en la impresora."""
+def donde_se_detuvo(archivo: Optional[str] = None) -> dict:
+    """Tras una impresión que se detuvo (pausa del firmware por un error, cancelada, o corte de luz con
+    recuperación): busca en los logs dónde quedó (archivo, línea, capa, altura Z, cabezal), cuánto filamento se
+    usó y cuánto falta, la causa y si el firmware todavía puede reanudarla. Descarga el G-code a la carpeta de
+    trabajo. Sin ``archivo`` mira la última impresión; con ``archivo`` (nombre del G-code en la U1) busca la
+    última vez que ese archivo se detuvo. Solo lectura en la impresora."""
     import httpx
 
     from .moonraker import Printer
-    from .recovery import locate_offset, parse_power_loss, parse_print_exit
+    from .recovery import locate_offset, parse_power_loss, parse_print_exit, same_file
 
     cfg = _cfg()
     pr = Printer(cfg)
@@ -443,14 +444,25 @@ def donde_se_detuvo() -> dict:
             text = pr.read_log(path)
         except httpx.HTTPError:
             continue
-        found = [e for e in (parse_power_loss(text), parse_print_exit(text)) if e and e.get("byte")]
+        found = [e for e in (parse_power_loss(text), parse_print_exit(text, archivo)) if e and e.get("byte")
+                 and (not archivo or same_file(e.get("archivo"), archivo))]
         if found:
             pl = max(found, key=lambda e: e["hora_utc"])  # the most recent event in this log
             pl["log"] = path
             break
     if not pl:
+        if archivo:
+            return {"ok": False, "mensaje": f"No encontré en los logs recientes una impresión de {archivo} que se "
+                                            "haya detenido."}
         return {"ok": False, "mensaje": "No encontré una impresión detenida ni una recuperación por corte en los "
                                         "logs recientes."}
+    if pl["evento"] == "impresion_terminada":
+        return {"ok": False, "archivo": pl["archivo"], "hora_utc": pl["hora_utc"],
+                "mensaje": f"La última impresión ({pl['archivo']}) terminó bien. Si buscas otra que se detuvo, "
+                           "pásame su nombre en archivo."}
+    if not pl["archivo"]:
+        return {"ok": False, "hora_utc": pl["hora_utc"],
+                "mensaje": "El log no dice qué archivo se estaba imprimiendo; pásame su nombre en archivo."}
     local = pr.download_gcode(pl["archivo"], cfg.work_dir / "recuperacion" / pl["archivo"])
     loc = locate_offset(local, pl["byte"])
     if loc["avance_%"] >= 99.9:
