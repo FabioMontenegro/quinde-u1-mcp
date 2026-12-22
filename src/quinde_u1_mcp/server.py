@@ -229,7 +229,8 @@ def preparar_para_u1(
     - mover_a_placa: {"nombre de objeto": placa} para separar piezas (p. ej. {"Patas": 2}). Las placas
       conservadas se renumeran 1..n (placas=[3, 5, 7] queda 1, 2, 3) y mover_a_placa usa esa numeración
       nueva; cada placa del reporte trae su placa_original.
-    - escala: factor uniforme (0.9 = 90 %), aplicado a todas las piezas para que sigan encajando.
+    - escala: factor uniforme (0.9 = 90 %), aplicado a todas las piezas para que sigan encajando. Si el
+      archivo trae altura de capa variable, se quita (era para el tamaño original) y se avisa.
     - copias: {"nombre de objeto": n} para imprimir n unidades en la misma placa.
     - ajustes: ajustes de proceso de Orca (p. ej. {"layer_height": "0.2", "wall_loops": "3"}).
     - ajustes_objeto: {"nombre": {"wall_loops": "3", "flush_into_infill": "1"}}.

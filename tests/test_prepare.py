@@ -705,3 +705,30 @@ def test_prepare_user_setting_still_wins_over_the_first_layer_rule(sample_3mf, c
     prepare_for_u1(_with_first_layer(sample_3mf, tmp_path, "0.2"), out, cfg, escala=0.3,
                    ajustes={"initial_layer_print_height": "0.3"})
     assert _first_layer(out) == "0.3"
+
+
+PROFILE = "object_id=1|0.000000;0.200000;0.200000;0.200000;5.000000;0.080000;10.000000;0.280000\n"
+
+
+def _with_layer_profile(src, tmp_path):
+    dst = tmp_path / "with_profile.3mf"
+    with zipfile.ZipFile(src) as zi, zipfile.ZipFile(dst, "w") as zo:
+        for item in zi.infolist():
+            zo.writestr(item, zi.read(item.filename))
+        zo.writestr("Metadata/layer_heights_profile.txt", PROFILE)
+    return dst
+
+
+def test_prepare_drops_the_variable_layer_profile_when_scaling(sample_3mf, cfg, tmp_path):
+    # Claw'd at 200 %: the laptop profile stopped at its old 19.3 mm height on a 38.6 mm piece.
+    out = tmp_path / "out.3mf"
+    rep = prepare_for_u1(_with_layer_profile(sample_3mf, tmp_path), out, cfg, escala=2.0)
+    assert "Metadata/layer_heights_profile.txt" not in zipfile.ZipFile(out).namelist()
+    assert any("altura de capa variable" in w for w in rep["avisos"])
+
+
+def test_prepare_keeps_the_variable_layer_profile_without_scaling(sample_3mf, cfg, tmp_path):
+    out = tmp_path / "out.3mf"
+    rep = prepare_for_u1(_with_layer_profile(sample_3mf, tmp_path), out, cfg)
+    assert zipfile.ZipFile(out).read("Metadata/layer_heights_profile.txt").decode() == PROFILE
+    assert not any("altura de capa variable" in w for w in rep["avisos"])

@@ -637,6 +637,11 @@ def prepare_for_u1(
         {f"plate_{p}": {"nozzle_sequence": [], "optimal_assignment": [], "sequence": []} for p in placed}).encode("utf-8")
     for name in ("Metadata/cut_information.xml", "Metadata/filament_settings_1.config"):
         files.pop(name, None)
+    # the variable layer height profile is a list of absolute heights for the old size: scaled, it stops short
+    # of the new top or puts its fine layers in the wrong place, so Orca has to rebuild it
+    if escala and float(escala) != 1.0 and files.pop("Metadata/layer_heights_profile.txt", None) is not None:
+        warnings.append("Escala: quité la altura de capa variable del archivo porque era para el tamaño original; "
+                        "si la quieres, vuelve a generarla en Orca.")
 
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
