@@ -114,9 +114,9 @@ def test_parse_print_exit_marks_a_finished_print():
 def test_parse_print_exit_picks_the_requested_file():
     log = EXIT_LOG + FINISHED_LOG
     assert recovery.parse_print_exit(log)["archivo"] == "Barra1.gcode"
-    ex = recovery.parse_print_exit(log, archivo="kiki_pla_6h22m.gcode")
-    assert ex["archivo"] == "Kiki_PLA_6h22m.gcode" and ex["evento"] == "impresion_detenida" and ex["byte"] == 18524371
-    assert recovery.parse_print_exit(log, archivo="Kiki_PLA_6h22m")["archivo"] == "Kiki_PLA_6h22m.gcode"
+    ex = recovery.parse_print_exit(log, archivo="figura_pla_6h22m.gcode")
+    assert ex["archivo"] == "figura_PLA_6h22m.gcode" and ex["evento"] == "impresion_detenida" and ex["byte"] == 18524371
+    assert recovery.parse_print_exit(log, archivo="figura_PLA_6h22m")["archivo"] == "figura_PLA_6h22m.gcode"
     assert recovery.parse_print_exit(log, archivo="otro.gcode") is None
 
 
@@ -210,7 +210,7 @@ def _heights(path, kind):
     ({1: 0.2, 2: 0.4, 4: 0.6, 5: 0.8, 6: 1.0}, [(1, 0.2), (2, 0.4), (3, 0.6)]),
     # level with the model, as before
     ({n: round(0.2 * n, 2) for n in range(1, 7)}, [(1, 0.2), (2, 0.4), (3, 0.6)]),
-    # starts on the bed after the cut (Kiki), as before
+    # starts on the bed after the cut (a real part), as before
     ({4: 0.2, 5: 0.4, 6: 0.6}, [(1, 0.2), (2, 0.4), (3, 0.6)]),
 ])
 def test_top_part_prints_the_tower_from_the_bed(tmp_path, tower, expected):
@@ -611,7 +611,7 @@ def test_donde_se_detuvo_finds_an_older_stop_by_file(cfg, tmp_path, monkeypatch)
 
     g = _orca_gcode(tmp_path / "j.gcode")
     off = g.read_bytes().index(b"T1\n")
-    log = EXIT_LOG.replace("Kiki_PLA_6h22m.gcode", "j.gcode").replace("18524371", str(off)) + FINISHED_LOG
+    log = EXIT_LOG.replace("figura_PLA_6h22m.gcode", "j.gcode").replace("18524371", str(off)) + FINISHED_LOG
     fake = FakePrinter({"klippylogs/klippy.log": log}, g)
     monkeypatch.setattr(server, "_cfg", lambda: cfg)
     monkeypatch.setattr("quinde_u1_mcp.moonraker.Printer", lambda c: fake)
