@@ -260,6 +260,87 @@ def test_top_part_writes_nothing_when_the_tower_cannot_be_placed_safely(tmp_path
     assert not out.exists()
 
 
+def _speeds(path):
+    """([(layer, "tower"/"model", M220 %)] of every XY extrusion, final M220 %), following M220 B/R."""
+    layer, kind, speed, saved, out = 0, "model", 100, 100, []
+    for l in path.read_text(encoding="utf-8").splitlines():
+        if l.startswith(";LAYER_CHANGE"):
+            layer += 1
+        elif l.startswith(";TYPE:"):
+            kind = "tower" if l == ";TYPE:Prime tower" else "model"
+        elif l == "M220 B":
+            saved = speed
+        elif l == "M220 R":
+            speed = saved
+        elif l.startswith("M220 S"):
+            speed = int(l[6:])
+        elif layer and l.startswith("G1 X") and " E" in l:
+            out.append((layer, kind, speed))
+    return out, speed
+
+
+def test_top_part_slow_tower_layer_never_exceeds_the_requested_speed(tmp_path):
+    g, out = _tower_gcode(tmp_path / "j.gcode", {1: 0.2, 5: 0.4, 6: 0.6}), tmp_path / "top.gcode"
+    recovery.top_part(g, out, 4, velocidad_pct=30)
+    moves, final = _speeds(out)
+    assert {s for layer, _, s in moves if layer == 2} == {30} and final == 30
+
+
+def test_top_part_slow_tower_layer_respects_the_flow_limit(tmp_path):
+    g, out = _tower_gcode(tmp_path / "j.gcode", {1: 0.2, 5: 0.4, 6: 0.6}), tmp_path / "top.gcode"
+    text = g.read_text(encoding="utf-8").replace("G1 X20 Y10 E1", "G1 X20 Y10 E1 F600")
+    text = text.replace("G1 X90 Y75 E1", "G1 X90 Y75 E1 F6000")  # the tower sets the peak, after the first layer
+    g.write_bytes(text.encode("utf-8"))
+    res = recovery.top_part(g, out, 4, max_volumetrico=2)
+    assert res["velocidad_pct"] < res["velocidad_primera_capa_pct"]
+    assert {s for layer, _, s in _speeds(out)[0] if layer == 2} == {res["velocidad_pct"]}
+
+
+def test_top_part_slows_the_whole_first_tower_layer_on_the_bed(tmp_path):
+    g, out = _tower_gcode(tmp_path / "j.gcode", {1: 0.2, 4: 0.4, 5: 0.6, 6: 0.8}), tmp_path / "top.gcode"
+    recovery.top_part(g, out, 4)
+    moves, final = _speeds(out)
+    assert {s for layer, kind, s in moves if layer == 1} == {50}  # also after the M220 S100 of the tool change
+    assert (2, "tower", 100) in moves and final == 100  # later layers as before
+
+
+def test_top_part_keeps_the_speed_of_a_tower_level_with_the_model(tmp_path):
+    g = _tower_gcode(tmp_path / "j.gcode", {n: round(0.2 * n, 2) for n in range(1, 7)})
+    out = tmp_path / "top.gcode"
+    recovery.top_part(g, out, 4)
+    assert (1, "tower", 100) in _speeds(out)[0]
+
+
+@pytest.mark.parametrize("pct, final", [(None, 100), (80, 80)])
+def test_top_part_restores_the_speed_when_the_slow_tower_layer_is_the_last(tmp_path, pct, final):
+    g, out = _tower_gcode(tmp_path / "j.gcode", {1: 0.2, 6: 0.4}), tmp_path / "top.gcode"
+    recovery.top_part(g, out, 4, velocidad_pct=pct)
+    moves, end = _speeds(out)
+    assert {s for layer, kind, s in moves if kind == "tower"} == {50} and end == final
+
+
+def test_top_part_restores_the_speed_when_the_saved_one_is_restored_in_the_next_layer(tmp_path):
+    g, out = _tower_gcode(tmp_path / "j.gcode", {1: 0.2, 5: 0.4}), tmp_path / "top.gcode"
+    text = g.read_text(encoding="utf-8")
+    head, tail = text.rsplit("M220 R\n", 1)  # the tool change of layer 5 ends after the layer change
+    tail = tail.replace(";Z:1.2\n;HEIGHT:0.2\n", ";Z:1.2\n;HEIGHT:0.2\nM220 R\n")
+    g.write_bytes((head + tail).encode("utf-8"))
+    recovery.top_part(g, out, 4, velocidad_pct=80)
+    moves, final = _speeds(out)
+    assert {s for layer, _, s in moves if layer == 3} == {80} and final == 80
+
+
+def test_top_part_rejects_a_cut_in_the_middle_of_a_tower_visit(tmp_path):
+    # An extrusion left from the previous tower layer would set the tower shift and leave the rest in mid-air.
+    g = _tower_gcode(tmp_path / "j.gcode", {n: round(0.2 * n, 2) for n in range(1, 7)})
+    text = g.read_text(encoding="utf-8")
+    g.write_bytes(text.replace(";Z:1.0\n;HEIGHT:0.2\n", ";Z:1.0\n;HEIGHT:0.2\nG1 X85 Y75 E1\n").encode("utf-8"))
+    out = tmp_path / "top.gcode"
+    with pytest.raises(ValueError, match="torre"):
+        recovery.top_part(g, out, 5)
+    assert not out.exists()
+
+
 def test_top_part_updates_the_height_in_the_header(tmp_path):
     g, out = _tower_gcode(tmp_path / "j.gcode", {}), tmp_path / "top.gcode"
     recovery.top_part(g, out, 4)

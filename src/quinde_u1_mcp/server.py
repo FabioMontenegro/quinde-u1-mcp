@@ -489,7 +489,8 @@ def generar_parte_superior(ruta_gcode: str, desde_capa: int, subir: bool = False
     avisos. subir=True lo sube a la U1 sin iniciarlo.
     - excluir_objetos: nombres de objetos del G-code que no se imprimen (p. ej. la mitad que ya salió bien).
     - temperatura: °C desde la segunda capa nueva (el cabezal activo y cada cabezal cuando el G-code lo calienta).
-    - velocidad_pct: velocidad (M220) desde la segunda capa nueva; la primera va al 50 %.
+    - velocidad_pct: velocidad (M220) desde la segunda capa nueva; la primera va al 50 %. Si una torre que se bajó
+      empieza después, su primera capa va más lenta, nunca por encima de este valor.
     - max_volumetrico: tope de mm³/s; baja la velocidad lo necesario según el pico del G-code."""
     from . import recovery
 

@@ -131,7 +131,8 @@ def top_part(src: str | Path, dst: str | Path, from_layer: int, *, excluir_objet
     - ``temperatura``: desde la segunda capa, la boquilla activa pasa a esa temperatura y los calentamientos
       posteriores a la temperatura de impresión (precalentamientos de cambio de cabezal) también; los
       enfriamientos de los cabezales en espera no se tocan.
-    - ``velocidad_pct``: factor M220 desde la segunda capa (en vez de 100 %).
+    - ``velocidad_pct``: factor M220 desde la segunda capa (en vez de 100 %). Si una torre que se bajó empieza
+      después, su primera capa va más lenta (como mucho a este factor) y luego se restaura.
     - ``max_volumetrico`` (mm³/s): baja el factor M220 de cada tramo para que el caudal pico ordenado por el
       G-code (E, distancia y F de cada movimiento) no lo supere.
     """
@@ -154,10 +155,13 @@ def top_part(src: str | Path, dst: str | Path, from_layer: int, *, excluir_objet
     _, before = _extrusions(lines[:cut])
     moves, _ = _extrusions(lines[cut:], before)
     tower_shift, tower_z = _tower_frame(lines[cut:], moves, shift)
-    slow_layer = None  # layer of the part where a lowered tower starts, if it is not the (already slow) first one
+    # First bed layer of a lowered tower, printed slowly. Level with the model in the first layer, it keeps its speed.
+    slow_layer, slow_start, slow_end = None, -1, -1
     if tower_shift:
-        first_tower = next(m.layer for m in moves if m.tower)
-        slow_layer = first_tower if first_tower > 1 else None
+        first = next(m for m in moves if m.tower)
+        if first.layer > 1 or tower_shift != shift:
+            slow_layer, slow_start = first.layer, first.line
+            slow_end = max(m.line for m in moves if m.tower and m.layer == first.layer)
 
     p_cut, r_cut = 0, None
     state: Dict[str, str] = {}
@@ -208,9 +212,17 @@ def top_part(src: str | Path, dst: str | Path, from_layer: int, *, excluir_objet
     absolute, layer_no, layer_z, prev_z = True, 0, cut_z, shift
     first_fans: Dict[str, str] = {}
     object_open = False
+    slow_pct = first_pct if slow_layer == 1 else min(first_pct, rest_pct)
+    slow_done, saved = slow_layer is None, False  # saved: between M220 B and M220 R
     zs: List[float] = []
     for idx, l in enumerate(lines[cut:]):
         s = l.split(";")[0].strip()
+        if s in ("M220 B", "M220 R"):
+            saved = s == "M220 B"
+        if idx == slow_start and slow_layer > 1:
+            out += ["; quinde-u1-mcp: first tower layer on the bed, gentle for adhesion", f"M220 S{slow_pct}"]
+        if not slow_done and layer_no >= slow_layer and re.match(r"M220 S\d", s):
+            l = f"M220 S{slow_pct}"  # the tool change resets the speed before purging on the tower
         if _TOOL_RE.match(s):
             tool = s.split()[0]
         if l.startswith(";LAYER_CHANGE"):
@@ -224,8 +236,6 @@ def top_part(src: str | Path, dst: str | Path, from_layer: int, *, excluir_objet
                 if temperatura is not None:
                     out.append(f"M104 S{temperatura} T{tool[1:]}" if tool else f"M104 S{temperatura}")
                     heated.add(tool or "activo")
-            if slow_layer and layer_no == slow_layer + 1:
-                out += ["; quinde-u1-mcp: restore normal speed after the first tower layer", f"M220 S{rest_pct}"]
         if temperatura is not None and layer_no >= 2:
             target = _heater_target(s, tool)
             if target and target[1] >= 170 and target[1] == hot.get(target[0]):
@@ -238,11 +248,6 @@ def top_part(src: str | Path, dst: str | Path, from_layer: int, *, excluir_objet
         if l.startswith(";Z:"):
             prev_z, layer_z = (layer_z if layer_no > 1 else shift), float(l[3:])
             l = ";Z:%s" % _num(layer_z - shift)
-        elif slow_layer == layer_no and _is_tower(l):
-            out += [l, "; quinde-u1-mcp: first tower layer on the bed, gentle for adhesion", f"M220 S{first_pct}"]
-            continue
-        elif slow_layer == layer_no and re.match(r"M220 S\d", s):
-            l = f"M220 S{first_pct}"  # the tool change resets the speed before purging on the tower
         elif l.startswith(";HEIGHT:") and layer_no == 1:
             out += [l, "; quinde-u1-mcp: new first layer (original layer %d), gentle for adhesion" % from_layer,
                     "SET_VELOCITY_LIMIT ACCEL=500 ACCEL_TO_DECEL=250", f"M220 S{first_pct}"]
@@ -253,7 +258,8 @@ def top_part(src: str | Path, dst: str | Path, from_layer: int, *, excluir_objet
             in_tower = idx in tower_z
             if not in_tower and float(z_re.search(s).group(2)) < prev_z - 0.05:
                 raise ValueError(f"capa {from_layer + layer_no - 1}: hay un movimiento por debajo de la capa anterior "
-                                 "que no es de la torre de purga; no genero la parte")
+                                 "fuera de las visitas a la torre de purga (¿torre sin etiqueta, impresión por objeto "
+                                 "o alturas de capa distintas?); no genero la parte")
 
             def lower(m):
                 z = float(m.group(2))
@@ -290,6 +296,15 @@ def top_part(src: str | Path, dst: str | Path, from_layer: int, *, excluir_objet
                 out.append("; quinde-u1-mcp: first layer accel: " + s)
                 continue
         out.append(l)
+        if not slow_done and idx >= slow_start:
+            if idx >= slow_end and not saved:
+                slow_done = True
+                if slow_layer > 1:
+                    out += ["; quinde-u1-mcp: restore normal speed after the first tower layer", f"M220 S{rest_pct}"]
+                elif layer_no > 1:
+                    out.append(f"M220 S{rest_pct}")  # M220 R came after the normal speed was restored
+            elif s == "M220 R" and slow_layer > 1:
+                out.append(f"M220 S{slow_pct}")  # it restored the speed saved before the slow layer
 
     _, start = _extrusions(out[:body])
     printed, _ = _extrusions(out[body:], start._replace(tower=before.tower, height=before.height))
@@ -409,6 +424,9 @@ def _tower_frame(lines: List[str], moves: List[_Move], shift: float) -> tuple:
             absolute = s == "G90"
         elif absolute and re.match(r"G[0-3]\b.*\bZ-?\d*\.?\d", s):
             z_lines.append(i)
+    if not z_lines or tower[0].line < z_lines[0]:
+        raise ValueError("el corte queda en medio de una visita a la torre de purga; no genero la parte (prueba con "
+                         "otra capa)")
     frame: set = set()
     last = -1
     for (_, is_tower), group in groupby(moves, key=lambda m: (m.layer, m.tower)):
