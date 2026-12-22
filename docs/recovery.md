@@ -67,9 +67,9 @@ Two PETG thermoforming molds for a gingerbread ornament (designer: 3L3D Designs)
 |---|---|---|
 | ![Two black PETG molds that stopped at 17 mm](images/gingerbread-1-stopped-molds.jpg) | ![The missing top layers printed flat on the bed](images/gingerbread-2-missing-tops.jpg) | ![The female mold with its top glued on](images/gingerbread-3-joined.jpg) |
 
-## Case 2: a top cover part, recovered twice
+## Case 2: two top cover parts on one plate, recovered twice
 
-`under_middle` from *Snapmaker U1 Top Cover Modding for IKEA SAMLA 45L* by Beaver Works (CC BY-NC-SA; its files are not included here). It is one of the parts that let an IKEA SAMLA box work as the top cover of the U1. The full job is 202 layers of 0.24 mm PETG, about 4 h 08 min and 137 g.
+`under_middle` and `above_middle_extended` from *Snapmaker U1 Top Cover Modding for IKEA SAMLA 45L* by Beaver Works (CC BY-NC-SA; its files are not included here). They are two of the parts that let an IKEA SAMLA box work as the top cover of the U1. Both were on one plate: 202 layers of 0.24 mm PETG, about 4 h 08 min and 137 g.
 
 This print stopped twice. The U1 print history shows the three jobs:
 
@@ -79,11 +79,16 @@ This print stopped twice. The U1 print history shows the three jobs:
 | Nov 15 | from layer 39 | 164 | cancelled after 1 h 44 min |
 | Nov 15 | from layer 93 | 110 | completed in 1 h 38 min |
 
-The second file stopped too, so I generated a third one from the layer where it ended. I glued the three pieces into one part. It now holds the SAMLA box on my U1. The thin horizontal lines in the close-ups are the joints.
+`above_middle_extended` is the shorter part: it ends at layer 58. The file from layer 39 printed its last 20 layers and finished it before that job stopped. So:
+
+- `above_middle_extended` came out in **two pieces**: the original job and the file from layer 39.
+- `under_middle` came out in **three pieces**: the original job, the file from layer 39 and the file from layer 93. The third file only had layers of this part.
+
+I glued the pieces of each part. Both parts now hold the SAMLA box on my U1. The thin horizontal lines in the close-ups are the joints.
 
 | The cover on my U1 | Joints, front | Joints, edge |
 |---|---|---|
-| ![The black top cover parts holding a SAMLA box on the U1](images/samla-1-cover-on-u1.jpg) | ![Close-up of the recovered part with horizontal joint lines](images/samla-2-joints.jpg) | ![Edge of the recovered part with a joint line](images/samla-3-joint-edge.jpg) |
+| ![The black top cover parts holding a SAMLA box on the U1](images/samla-1-cover-on-u1.jpg) | ![Close-up of the recovered parts with horizontal joint lines](images/samla-2-joints.jpg) | ![Edge of a recovered part with a joint line](images/samla-3-joint-edge.jpg) |
 
 Gram figures on this page come from the G-code, not from a scale. I did not record why each SAMLA print stopped.
 
