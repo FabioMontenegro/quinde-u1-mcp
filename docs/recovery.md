@@ -79,11 +79,11 @@ This print stopped twice. The U1 print history shows the three jobs:
 | Nov 15 | from layer 39 | 164 | cancelled after 1 h 44 min |
 | Nov 15 | from layer 93 | 110 | completed in 1 h 38 min |
 
-The second file stopped too, so I generated a third one from the layer where it ended. I glued the three pieces into one part. It now holds the SAMLA box on my U1. The two thin lines in the close-up are the joints.
+The second file stopped too, so I generated a third one from the layer where it ended. I glued the three pieces into one part. It now holds the SAMLA box on my U1. The thin horizontal lines in the close-ups are the joints.
 
-| The cover on my U1 | The two joints |
-|---|---|
-| ![The black top cover part holding a SAMLA box on the U1](images/samla-1-cover-on-u1.jpg) | ![Close-up of the part with two horizontal joint lines](images/samla-2-joints.jpg) |
+| The cover on my U1 | Joints, front | Joints, edge |
+|---|---|---|
+| ![The black top cover parts holding a SAMLA box on the U1](images/samla-1-cover-on-u1.jpg) | ![Close-up of the recovered part with horizontal joint lines](images/samla-2-joints.jpg) | ![Edge of the recovered part with a joint line](images/samla-3-joint-edge.jpg) |
 
 Gram figures on this page come from the G-code, not from a scale. I did not record why each SAMLA print stopped.
 
