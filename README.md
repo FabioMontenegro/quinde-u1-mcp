@@ -1,6 +1,21 @@
 # quinde-u1-mcp
 
+[![Tests](https://github.com/FabioMontenegro/quinde-u1-mcp/actions/workflows/tests.yml/badge.svg)](https://github.com/FabioMontenegro/quinde-u1-mcp/actions/workflows/tests.yml)
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
+
 AI workshop assistant for the Snapmaker U1: prepare, slice, cost, print and recover stopped prints.
+
+![quinde-u1-mcp: an AI workshop assistant for the Snapmaker U1](docs/images/cover.jpg)
+
+## Highlight: save a print that stopped halfway
+
+When a print stops, `donde_se_detuvo` reads the printer logs and finds the exact layer, height and toolhead. `generar_parte_superior` then writes a G-code with only the missing layers, moved down to the bed. You print that part and glue it on, instead of starting over.
+
+| Stopped at 17 mm | Missing tops printed | Glued |
+|---|---|---|
+| ![Two PETG molds that stopped at 17 mm](docs/images/gingerbread-1-stopped-molds.jpg) | ![The missing top layers on the bed](docs/images/gingerbread-2-missing-tops.jpg) | ![A mold with its top glued on](docs/images/gingerbread-3-joined.jpg) |
+
+Read **[How print recovery works](docs/recovery.md)** for the method and two real recoveries on a U1.
 
 `quinde-u1-mcp` is an [MCP](https://modelcontextprotocol.io) server. It lets Claude (or another MCP client) work with a **Snapmaker U1** (4 toolheads):
 
@@ -30,6 +45,7 @@ Tool descriptions and messages are in Spanish. See [Limitations](#limitations).
 | `donde_se_detuvo` | After a print stopped by the firmware or a power cut: file, line, layer, Z height and toolhead where it stopped, grams printed and remaining, why the firmware recovery failed and whether the firmware still offers it. |
 | `generar_parte_superior` | Writes a G-code with the missing layers moved down to the bed, to print them separately and glue them on. Options: exclude objects, temperature and speed from the second new layer, and a volumetric speed cap. |
 | `historial_u1` | Finished prints with real duration, estimated time and the difference, and the filament used according to the printer. |
+| `resumen_u1` | Precomputed totals of the print history (read only): prints per status, printing hours, real hours, meters of filament, grams according to the G-code, and the 12 files with the most hours. Filters by file name, date range and status. Includes the running print. Made for assistants that cannot add up numbers reliably, such as a voice assistant. |
 | `enviar_a_u1` · `control_impresion` | Uploads a G-code and starts, pauses, resumes or cancels a print. Starting or controlling a print needs `confirmado=True`. Before starting it checks the loaded filament, can map each filament to another toolhead without re-slicing, and applies the Orca send-dialog options (bed leveling, flow calibration, timelapse). |
 | `deteccion_extrusion_u1` | Turns the U1 extrusion failure detection on or off and sets its sensitivity (`low`, `medium`, `high`). |
 | `ajustar_impresion` | Adjusts the running print: toolhead temperature, speed (M220) and flow (M221). Needs `confirmado=True`. |
