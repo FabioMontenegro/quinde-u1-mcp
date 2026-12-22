@@ -97,14 +97,14 @@ def test_empty_history(cfg):
     assert s["primera_fecha"] is None and s["ultima_fecha"] is None
 
 
-def test_many_files_keep_the_top_15_plus_others_and_stay_small(cfg):
+def test_many_files_keep_the_top_12_plus_others_and_stay_small(cfg):
     jobs = [_job(i, f"pieza-numero-{i:02d}.gcode", "completed", 1 + i % 20, 600 * (i + 1),
                  700 * (i + 1), 1000.0, 5.0) for i in range(40)]
     s = summarize_history(_history(cfg, jobs))
-    assert len(s["por_archivo"]) == 15
+    assert len(s["por_archivo"]) == 12
     assert s["por_archivo"][0]["archivo"] == "pieza-numero-39.gcode"
-    assert s["otros"]["archivos"] == 25 and s["otros"]["veces"] == 25
-    assert s["otros"]["gramos_gcode"] == 125.0
+    assert s["otros"]["archivos"] == 28 and s["otros"]["veces"] == 28
+    assert s["otros"]["gramos_gcode"] == 140.0
     shown = sum(f["horas_imprimiendo"] for f in s["por_archivo"])
     assert abs(shown + s["otros"]["horas_imprimiendo"] - s["horas_imprimiendo"]) < 0.2
     assert len(json.dumps(s, ensure_ascii=False, separators=(",", ":"))) <= 2048

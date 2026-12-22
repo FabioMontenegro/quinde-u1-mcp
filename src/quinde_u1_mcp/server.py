@@ -393,7 +393,7 @@ def resumen_u1(archivo: Optional[str] = None, desde: Optional[str | float] = Non
     archivo: texto que contiene el nombre, sin distinguir mayúsculas ("barco" junta barcos.gcode y barco-solo.gcode).
     desde / hasta: fecha ISO (2026-12-01; "hasta" incluye ese día) o epoch. estado: p. ej. "completed".
     Devuelve impresiones por estado, horas imprimiendo, horas reales, metros de filamento según la impresora,
-    gramos según el G-code, por_archivo (los 15 con más horas; el resto suma en "otros") y la primera y última
+    gramos según el G-code, por_archivo (los 12 con más horas; el resto suma en "otros") y la primera y última
     fecha. Horas con 1 decimal. Si hay una impresión en curso, suma su tiempo actual y lo indica."""
     from .history import summarize_history
     from .moonraker import Printer

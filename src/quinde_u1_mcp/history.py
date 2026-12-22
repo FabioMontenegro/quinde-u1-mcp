@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Optional
 
-TOP_FILES = 15
+TOP_FILES = 12
 
 
 def _hours(seconds: float) -> float:
