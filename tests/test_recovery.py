@@ -56,14 +56,18 @@ def _orca_gcode(path):
         "G91", "G1 Z1.5", "G90",
         "T1",
         "G1 X80 Y75", "G1 Z.16",  # prime tower: starts on the bed, far below the model layer
+        ";TYPE:Prime tower",
         "; CP TOOLCHANGE START",
         "G1 X81 Y75 E.5",
         "G1 Z.81",
+        ";TYPE:Outer wall",
         "M73 P60 R20",
         ";LAYER_CHANGE", ";Z:0.57", ";HEIGHT:0.16",
         "SET_PRINT_STATS_INFO TOTAL_LAYER=3 CURRENT_LAYER=3",
         "G1 X22 Y20 Z.57 E400",
         "G1 X80 Y75 Z.32",
+        ";TYPE:Prime tower",
+        "G1 X81 Y75 E.5",
         "M73 P100 R0",
         "",
     ])
@@ -136,6 +140,130 @@ def test_top_part_lowers_model_keeps_tower_and_softens_first_layer(tmp_path):
     assert "SET_PRINT_STATS_INFO TOTAL_LAYER=2 CURRENT_LAYER=1" in lines
     assert "M73 P0 R40" in lines and "M73 P43 R20" in lines and "M73 P100 R0" in lines
     assert "; total layer number: 2" in lines and "; estimated printing time (normal mode) = 0h 40m 0s" in lines
+
+
+def _tower_gcode(path, tower, extra=None):
+    """Six 0.2 mm layers with the prime tower printed at ``tower[layer]``: below the model when
+    ``wipe_tower_no_sparse_layers`` skipped layers. Each visit has a travel hop, like real Orca files."""
+    out = ["; max_z_height: 1.20", "; total layer number: 6", "M73 P0 R60", "M83", "G90", "G1 Z.2 F30000"]
+    for n in range(1, 7):
+        z = round(0.2 * n, 2)
+        out += [";LAYER_CHANGE", f";Z:{z}", ";HEIGHT:0.2", f"G1 X10 Y10 Z{z + 0.4:.2f}", f"G1 Z{z}",
+                ";TYPE:Outer wall", "G1 X20 Y10 E1"]
+        if n in tower:
+            t = tower[n]
+            out += [f"G1 X80 Y75 Z{z + 0.4:.2f}", f"G1 Z{z}", f"G1 Z{t}", ";HEIGHT:0.2", ";TYPE:Prime tower",
+                    "M220 B", "M220 S100", "G1 X90 Y75 E1", f"G1 X80 Y75 Z{t + 0.4:.2f}", "G91", "G1 Z1.5", "G90",
+                    f"G1 Z{t}", ";TYPE:Prime tower", "G1 X90 Y76 E1", "M220 R", f"G1 Z{z}"]
+        out += (extra or {}).get(n, [])
+    path.write_bytes("\n".join(out + [""]).encode("utf-8"))
+    return path
+
+
+def _extruded(path):
+    """[(layer, "tower"/"model", z)] of every XY extrusion, following G90/G91."""
+    layer, kind, z, absolute, out = 0, "model", None, True, []
+    for l in path.read_text(encoding="utf-8").splitlines():
+        if l.startswith(";LAYER_CHANGE"):
+            layer += 1
+        elif l.startswith(";TYPE:"):
+            kind = "tower" if l == ";TYPE:Prime tower" else "model"
+        elif l in ("G90", "G91"):
+            absolute = l == "G90"
+        elif l.startswith("G1 "):
+            words = {w[0]: float(w[1:]) for w in l.split(";")[0].split()[1:]}
+            if "Z" in words:
+                z = words["Z"] if absolute else z + words["Z"]
+            if layer and words.get("E", 0) > 0 and "X" in words:
+                out.append((layer, kind, round(z, 3)))
+    return out
+
+
+def _heights(path, kind):
+    return sorted({(layer, z) for layer, k, z in _extruded(path) if k == kind})
+
+
+@pytest.mark.parametrize("tower, expected", [
+    # far below the model (Charmeleon: it was extruded in mid-air)
+    ({1: 0.2, 4: 0.4, 5: 0.6, 6: 0.8}, [(1, 0.2), (2, 0.4), (3, 0.6)]),
+    # one layer below: it was lowered as if it were the model, so two layers came out at the same height
+    ({1: 0.2, 2: 0.4, 4: 0.6, 5: 0.8, 6: 1.0}, [(1, 0.2), (2, 0.4), (3, 0.6)]),
+    # level with the model, as before
+    ({n: round(0.2 * n, 2) for n in range(1, 7)}, [(1, 0.2), (2, 0.4), (3, 0.6)]),
+    # starts on the bed after the cut (Kiki), as before
+    ({4: 0.2, 5: 0.4, 6: 0.6}, [(1, 0.2), (2, 0.4), (3, 0.6)]),
+])
+def test_top_part_prints_the_tower_from_the_bed(tmp_path, tower, expected):
+    g, out = _tower_gcode(tmp_path / "j.gcode", tower), tmp_path / "top.gcode"
+    recovery.top_part(g, out, 4)
+    assert _heights(out, "tower") == expected
+    assert _heights(out, "model") == [(1, 0.2), (2, 0.4), (3, 0.6)]
+
+
+def test_top_part_moves_the_hops_of_a_lowered_tower_with_it_and_reports_it(tmp_path):
+    g, out = _tower_gcode(tmp_path / "j.gcode", {1: 0.2, 4: 0.4, 5: 0.6, 6: 0.8}), tmp_path / "top.gcode"
+    res = recovery.top_part(g, out, 4)
+    lines = out.read_text(encoding="utf-8").splitlines()
+    visit = lines[lines.index(";TYPE:Prime tower"):]
+    assert "G1 X80 Y75 Z0.6" in visit[:20]  # hop: tower layer (0.2) + 0.4
+    assert "G1 Z1.5" in visit  # relative hop untouched
+    assert res["desplazamiento_torre_mm"] == 0.2
+    assert any("torre" in a and "falda" in a for a in res["avisos"])
+
+
+@pytest.mark.parametrize("tower, first_layer", [
+    ({n: round(0.2 * n, 2) for n in range(1, 7)}, 1),
+    ({1: 0.2, 2: 0.4, 3: 0.6, 5: 0.8, 6: 1.0}, 2),  # same shift as the model, but it starts one layer later
+])
+def test_top_part_warns_that_a_tower_lowered_with_the_model_has_no_brim(tmp_path, tower, first_layer):
+    g, out = _tower_gcode(tmp_path / "j.gcode", tower), tmp_path / "top.gcode"
+    res = recovery.top_part(g, out, 4)
+    assert res["desplazamiento_torre_mm"] == res["desplazamiento_mm"] == 0.6
+    assert any("falda" in a for a in res["avisos"])
+    assert _heights(out, "tower")[0] == (first_layer, 0.2)
+    slow = "; quinde-u1-mcp: first tower layer on the bed, gentle for adhesion" in out.read_text(encoding="utf-8")
+    assert slow == (first_layer > 1)
+
+
+def test_top_part_does_not_report_a_tower_that_already_starts_on_the_bed(tmp_path):
+    g = _tower_gcode(tmp_path / "j.gcode", {4: 0.2, 5: 0.4, 6: 0.6})
+    res = recovery.top_part(g, tmp_path / "top.gcode", 4)
+    assert "desplazamiento_torre_mm" not in res and "avisos" not in res
+
+
+def test_top_part_slows_down_a_lowered_tower_that_starts_after_the_first_layer(tmp_path):
+    g, out = _tower_gcode(tmp_path / "j.gcode", {1: 0.2, 5: 0.4, 6: 0.6}), tmp_path / "top.gcode"
+    recovery.top_part(g, out, 4, velocidad_pct=80)
+    assert _heights(out, "tower") == [(2, 0.2), (3, 0.4)]
+    lines = out.read_text(encoding="utf-8").splitlines()
+    layers = [i for i, l in enumerate(lines) if l.startswith(";LAYER_CHANGE")]
+    speed, at = None, {}
+    for i, l in enumerate(lines):
+        if l.startswith("M220 S"):
+            speed = int(l[6:])
+        elif l.startswith("G1 X90"):
+            at.setdefault(sum(i > n for n in layers), set()).add(speed)
+    assert at[2] == {50}  # also inside the tool change, which sets M220 S100
+    before_third = [l for l in lines[layers[1]:layers[2]] if l.startswith("M220 S")]
+    assert before_third[-1] == "M220 S80"  # normal speed again from the next layer
+
+
+@pytest.mark.parametrize("tower, extra", [
+    ({}, {5: ["G1 Z.2", "G1 X80 Y75 E1"]}),  # low extrusion that is not labelled as the tower
+    ({4: 0.4, 5: 0.8, 6: 1.0}, {}),  # a missing tower layer leaves a gap
+    ({1: 0.2, 5: 1.0, 6: 1.2}, {}),  # first tower layer higher than the model at the cut: no safe shift
+])
+def test_top_part_writes_nothing_when_the_tower_cannot_be_placed_safely(tmp_path, tower, extra):
+    g, out = _tower_gcode(tmp_path / "j.gcode", tower, extra), tmp_path / "top.gcode"
+    with pytest.raises(ValueError, match="torre"):
+        recovery.top_part(g, out, 4)
+    assert not out.exists()
+
+
+def test_top_part_updates_the_height_in_the_header(tmp_path):
+    g, out = _tower_gcode(tmp_path / "j.gcode", {}), tmp_path / "top.gcode"
+    recovery.top_part(g, out, 4)
+    assert "; max_z_height: 0.60" in out.read_text(encoding="utf-8").splitlines()
 
 
 def _two_objects_gcode(path):

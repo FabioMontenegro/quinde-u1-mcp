@@ -482,8 +482,11 @@ def generar_parte_superior(ruta_gcode: str, desde_capa: int, subir: bool = False
                            excluir_objetos: Optional[List[str]] = None, temperatura: Optional[int] = None,
                            velocidad_pct: Optional[int] = None, max_volumetrico: Optional[float] = None) -> dict:
     """Genera un G-code con las capas desde_capa.. de un G-code de Orca, bajadas a la cama, para imprimir aparte
-    la parte que faltó tras un corte y pegarla. Conserva el inicio original (la cama debe estar vacía), deja la
-    torre de purga como está y hace suave la nueva primera capa. subir=True lo sube a la U1 sin iniciarlo.
+    la parte que faltó tras un corte y pegarla. Conserva el inicio original (la cama debe estar vacía), baja
+    la torre de purga aparte para que también empiece en la cama y hace suave la nueva primera capa. Antes de
+    escribir comprueba la altura de cada extrusión; si la torre no se puede ubicar con seguridad, no genera el
+    archivo y dice por qué (un archivo anterior con el mismo nombre no se toca: no lo uses). Muestra siempre los
+    avisos. subir=True lo sube a la U1 sin iniciarlo.
     - excluir_objetos: nombres de objetos del G-code que no se imprimen (p. ej. la mitad que ya salió bien).
     - temperatura: °C desde la segunda capa nueva (el cabezal activo y cada cabezal cuando el G-code lo calienta).
     - velocidad_pct: velocidad (M220) desde la segunda capa nueva; la primera va al 50 %.
@@ -503,6 +506,7 @@ def generar_parte_superior(ruta_gcode: str, desde_capa: int, subir: bool = False
                 "cabezales_usados": info.get("cabezales_usados"), "lijar_base_a_mm": res["desplazamiento_mm"],
                 "pasos": ["Retira la parte ya impresa y limpia la cama: el inicio escanea y mide la cama entera.",
                           f"Lija la cara superior de la parte impresa hasta {res['desplazamiento_mm']} mm.",
+                          "Revisa el archivo en la vista previa: la pieza y la torre de purga deben empezar en la cama.",
                           "Imprime este archivo, mira la primera capa y luego pega ambas partes."]})
     if subir:
         from .moonraker import Printer

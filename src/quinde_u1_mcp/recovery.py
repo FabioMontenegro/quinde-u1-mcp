@@ -4,8 +4,10 @@ el G-code de la parte que faltó (bajada a la cama) para imprimirla aparte y peg
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
+from itertools import groupby
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, NamedTuple, Optional
 
 ERROR_RE = re.compile(r"(?i)\b(error|failed|exception|shutdown|malfunction)\b|\"coded\"")
 # Routine U1 firmware lines that contain those words but are not problems: missing optional state files and
@@ -116,8 +118,11 @@ def top_part(src: str | Path, dst: str | Path, from_layer: int, *, excluir_objet
              max_volumetrico: Optional[float] = None) -> Dict:
     """Escribe en ``dst`` las capas ``from_layer``.. de ``src`` bajadas a la cama, con el inicio original.
 
-    - Solo baja las alturas del modelo. La torre de purga de la U1 empieza en la cama en el primer cambio de
-      cabezal y crece aparte, muy por debajo de la capa: sus Z ya son relativas a la cama y no se tocan.
+    - El modelo y la torre de purga bajan cada uno lo suyo: con ``wipe_tower_no_sparse_layers`` la torre se salta
+      capas y queda más abajo que el modelo. Su primera capa en la parte queda en la cama; si ya empezaba ahí
+      (primer cambio de cabezal después del corte), no se mueve. La torre se reconoce por ``;TYPE:Prime tower``.
+    - Antes de escribir se comprueba la altura de cada extrusión. Si la torre no se puede ubicar con seguridad,
+      lanza ``ValueError`` y no escribe nada.
     - Las subidas relativas (G91) de los cambios de cabezal no se tocan.
     - La nueva primera capa va sin ventiladores, con aceleración 500 y al 50 % de velocidad; en la siguiente se
       restauran ventiladores, aceleración y temperaturas que estaban vigentes.
@@ -146,6 +151,13 @@ def top_part(src: str | Path, dst: str | Path, from_layer: int, *, excluir_objet
     height = float(lines[cut + 2].split(":")[1])
     shift = round(cut_z - height, 4)
     new_total = len(starts) - from_layer + 1
+    _, before = _extrusions(lines[:cut])
+    moves, _ = _extrusions(lines[cut:], before)
+    tower_shift, tower_z = _tower_frame(lines[cut:], moves, shift)
+    slow_layer = None  # layer of the part where a lowered tower starts, if it is not the (already slow) first one
+    if tower_shift:
+        first_tower = next(m.layer for m in moves if m.tower)
+        slow_layer = first_tower if first_tower > 1 else None
 
     p_cut, r_cut = 0, None
     state: Dict[str, str] = {}
@@ -192,7 +204,8 @@ def top_part(src: str | Path, dst: str | Path, from_layer: int, *, excluir_objet
     out = lines[:starts[0]]
     if excluded:
         out += ["; quinde-u1-mcp: objects excluded on request"] + [f"EXCLUDE_OBJECT NAME={n}" for n in excluded]
-    absolute, layer_no, layer_z = True, 0, cut_z
+    body = len(out)
+    absolute, layer_no, layer_z, prev_z = True, 0, cut_z, shift
     first_fans: Dict[str, str] = {}
     object_open = False
     zs: List[float] = []
@@ -211,6 +224,8 @@ def top_part(src: str | Path, dst: str | Path, from_layer: int, *, excluir_objet
                 if temperatura is not None:
                     out.append(f"M104 S{temperatura} T{tool[1:]}" if tool else f"M104 S{temperatura}")
                     heated.add(tool or "activo")
+            if slow_layer and layer_no == slow_layer + 1:
+                out += ["; quinde-u1-mcp: restore normal speed after the first tower layer", f"M220 S{rest_pct}"]
         if temperatura is not None and layer_no >= 2:
             target = _heater_target(s, tool)
             if target and target[1] >= 170 and target[1] == hot.get(target[0]):
@@ -221,8 +236,13 @@ def top_part(src: str | Path, dst: str | Path, from_layer: int, *, excluir_objet
         elif s == "G90":
             absolute = True
         if l.startswith(";Z:"):
-            layer_z = float(l[3:])
+            prev_z, layer_z = (layer_z if layer_no > 1 else shift), float(l[3:])
             l = ";Z:%s" % _num(layer_z - shift)
+        elif slow_layer == layer_no and _is_tower(l):
+            out += [l, "; quinde-u1-mcp: first tower layer on the bed, gentle for adhesion", f"M220 S{first_pct}"]
+            continue
+        elif slow_layer == layer_no and re.match(r"M220 S\d", s):
+            l = f"M220 S{first_pct}"  # the tool change resets the speed before purging on the tower
         elif l.startswith(";HEIGHT:") and layer_no == 1:
             out += [l, "; quinde-u1-mcp: new first layer (original layer %d), gentle for adhesion" % from_layer,
                     "SET_VELOCITY_LIMIT ACCEL=500 ACCEL_TO_DECEL=250", f"M220 S{first_pct}"]
@@ -230,12 +250,15 @@ def top_part(src: str | Path, dst: str | Path, from_layer: int, *, excluir_objet
         elif re.fullmatch(r";-?\d+\.?\d*", l) and idx and lines[cut + idx - 1].startswith((";BEFORE_LAYER", ";AFTER_LAYER")):
             l = ";" + _num(float(l[1:]) - shift)
         elif re.match(r"^G[0-3] ", s) and "Z" in s and absolute:
-            floor = layer_z - height - 0.05  # model moves never go below the previous layer top
+            in_tower = idx in tower_z
+            if not in_tower and float(z_re.search(s).group(2)) < prev_z - 0.05:
+                raise ValueError(f"capa {from_layer + layer_no - 1}: hay un movimiento por debajo de la capa anterior "
+                                 "que no es de la torre de purga; no genero la parte")
 
             def lower(m):
                 z = float(m.group(2))
-                if z < floor:
-                    return m.group(0)  # prime tower: already bed-relative
+                if in_tower:
+                    return m.group(1) + _num(z - tower_shift) if tower_shift else m.group(0)
                 nz = z - shift
                 if layer_no == 1:
                     nz = max(nz, height)  # travel ramps start at the previous layer, now the bed
@@ -268,7 +291,11 @@ def top_part(src: str | Path, dst: str | Path, from_layer: int, *, excluir_objet
                 continue
         out.append(l)
 
+    _, start = _extrusions(out[:body])
+    printed, _ = _extrusions(out[body:], start._replace(tower=before.tower, height=before.height))
+    _check_heights(moves, printed, shift, tower_shift, height)
     text = "\n".join(out)
+    text = re.sub(r"(; max_z_height: )[\d.]+", lambda m: m.group(1) + "%.2f" % (layer_z - shift), text)
     text = re.sub(r"SET_PRINT_STATS_INFO TOTAL_LAYER=\d+ CURRENT_LAYER=0",
                   f"SET_PRINT_STATS_INFO TOTAL_LAYER={new_total} CURRENT_LAYER=0", text)
     text = re.sub(r"; total layer number: \d+", f"; total layer number: {new_total}", text)
@@ -282,6 +309,10 @@ def top_part(src: str | Path, dst: str | Path, from_layer: int, *, excluir_objet
     res = {"archivo": str(dst), "desde_capa": from_layer, "capas": new_total, "desplazamiento_mm": shift,
            "z_minima": min(zs) if zs else None, "z_maxima": max(zs) if zs else None,
            "minutos_estimados": r_cut}
+    if tower_shift:
+        res["desplazamiento_torre_mm"] = tower_shift
+        res["avisos"] = [f"La torre de purga bajó {_num(tower_shift)} mm y su primera capa queda en la cama "
+                         "sin falda (brim): revisa el archivo en la vista previa y vigila que se pegue."]
     if excluded:
         res["objetos_excluidos"] = excluded
     if temperatura is not None:
@@ -297,6 +328,115 @@ def top_part(src: str | Path, dst: str | Path, from_layer: int, *, excluir_objet
 
 
 _TOOL_RE = re.compile(r"T\d+$")
+_Z_TOL = 0.02  # mm
+
+
+class _Move(NamedTuple):
+    """Extrusión en XY: línea, capa (desde 1), si es de la torre, Z y alto de capa."""
+    line: int
+    layer: int
+    tower: bool
+    z: Optional[float]
+    height: float
+
+
+class _State(NamedTuple):
+    z: Optional[float] = None
+    absolute: bool = True
+    tower: bool = False
+    height: float = 0.0
+
+
+def _is_tower(line: str) -> bool:
+    return line.startswith(";TYPE:") and line[6:].strip() in ("Prime tower", "Wipe tower")
+
+
+def _extrusions(lines: List[str], state: _State = _State()) -> tuple:
+    """Extrusiones en XY de ``lines`` con su Z real (sigue G90/G91) y el estado al terminar."""
+    z, absolute, tower, height = state
+    layer = 0
+    moves: List[_Move] = []
+    for i, l in enumerate(lines):
+        if l.startswith(";LAYER_CHANGE"):
+            layer += 1
+        elif l.startswith(";TYPE:"):
+            tower = _is_tower(l)
+        elif l.startswith(";HEIGHT:"):
+            height = float(l.split(":")[1])
+        s = l.split(";")[0].strip()
+        if s == "G90":
+            absolute = True
+        elif s == "G91":
+            absolute = False
+        elif re.match(r"G[0-3]\b", s):
+            m = re.search(r"\bZ(-?\d*\.?\d+)", s)
+            if m:
+                z = float(m.group(1)) if absolute else (None if z is None else z + float(m.group(1)))
+            e = re.search(r"\bE(-?\d*\.?\d+)", s)
+            if e and float(e.group(1)) > 0 and re.search(r"\b[XY]", s):
+                moves.append(_Move(i, layer, tower, z, height))
+    return moves, _State(z, absolute, tower, height)
+
+
+def _tower_frame(lines: List[str], moves: List[_Move], shift: float) -> tuple:
+    """Cuánto baja la torre y las líneas con Z absoluta de sus visitas.
+
+    Una visita va desde la última Z absoluta antes de su primera extrusión (la bajada a la torre) hasta la última.
+    """
+    tower = [m for m in moves if m.tower]
+    if not tower:
+        return 0.0, set()
+    if any(m.z is None for m in tower):
+        raise ValueError("no pude ubicar la altura de la torre de purga; no genero la parte")
+    tower_shift = round(tower[0].z - tower[0].height, 4)
+    if abs(tower_shift) <= _Z_TOL:
+        tower_shift = 0.0
+    elif abs(tower_shift - shift) <= _Z_TOL:
+        tower_shift = shift  # level with the model
+    if not 0 <= tower_shift <= shift:
+        raise ValueError(f"la torre de purga empieza en Z {_num(tower[0].z)} y no se puede bajar a la cama con "
+                         "seguridad; no genero la parte")
+    top = tower_shift
+    for m in tower:
+        if m.z < top - _Z_TOL or m.z - m.height > top + _Z_TOL:
+            raise ValueError(f"a la torre de purga le falta apoyo en Z {_num(m.z)}; no genero la parte")
+        top = max(top, m.z)
+
+    absolute, z_lines = True, []
+    for i, l in enumerate(lines):
+        s = l.split(";")[0].strip()
+        if s in ("G90", "G91"):
+            absolute = s == "G90"
+        elif absolute and re.match(r"G[0-3]\b.*\bZ-?\d*\.?\d", s):
+            z_lines.append(i)
+    frame: set = set()
+    last = -1
+    for (_, is_tower), group in groupby(moves, key=lambda m: (m.layer, m.tower)):
+        visit = list(group)
+        first, end = visit[0].line, visit[-1].line
+        if is_tower:
+            entry = bisect_right(z_lines, first) - 1
+            if entry >= 0 and z_lines[entry] > last:
+                frame.update(z_lines[entry:bisect_right(z_lines, end)])
+        last = end
+    return tower_shift, frame
+
+
+def _check_heights(source: List[_Move], printed: List[_Move], shift: float, tower_shift: float,
+                   height: float) -> None:
+    """Comprueba que cada extrusión de la parte quedó a su altura; si no, lanza ValueError."""
+    if len(source) != len(printed):
+        raise ValueError("la parte no tiene las mismas extrusiones que el original; no la genero")
+    for a, b in zip(source, printed):
+        if a.z is None:
+            continue
+        want = a.z - (tower_shift if a.tower else shift)
+        if a.layer == 1 and not a.tower:
+            want = max(want, height)
+        if a.tower != b.tower or b.z is None or abs(b.z - want) > _Z_TOL:
+            what = "la torre de purga" if a.tower else "el modelo"
+            raise ValueError(f"{what} no queda a su altura en la capa {a.layer} de la parte (Z {b.z} en vez de "
+                             f"{_num(want)}); no la genero")
 
 
 def _heater_target(code: str, active: Optional[str]) -> Optional[tuple]:
