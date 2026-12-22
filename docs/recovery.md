@@ -94,7 +94,7 @@ Gram figures on this page come from the G-code, not from a scale. I did not reco
 
 ## Limits
 
-- The prime tower is not moved. The U1's prime tower starts on the bed at the first toolhead change, so its Z values are already bed-relative and the tool leaves them alone. If the original print already had a tower below the cut layer, the new file can print the tower in mid-air. Until that is fixed, use recovery for single-toolhead parts, or check every tower layer in the slicer preview.
+- The prime tower is lowered on its own. The U1's tower starts at the first toolhead change, so it can lag behind the part. The tool lowers each tower visit by its own amount, so the tower starts on the bed. It checks the height of every extrusion and refuses to write a file that would print in mid-air. The lowered tower has no brim, so watch its first layer. Tested on the U1: a two-toolhead part cut at layer 140, with the tower lowered 22 mm.
 - A glued joint is weaker than a continuous print. It is fine for covers, molds and decorative parts. Think twice for parts that carry load across the joint.
 - The firmware log formats are not documented by Snapmaker and can change with a firmware update.
 
