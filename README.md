@@ -11,7 +11,7 @@ AI workshop assistant for the Snapmaker U1: prepare, slice, cost, print and reco
 
 A real run on my U1 (2:17): it prepares, slices and costs a 3MF, asks before printing, then rescues a print I stopped halfway.
 
-[![Demo video: my Snapmaker U1 print stopped, AI rescued it](https://i.ytimg.com/vi/5yoE4E3wX2M/maxresdefault.jpg)](https://www.youtube.com/watch?v=5yoE4E3wX2M)
+[![Demo video: my Snapmaker U1 print stopped, AI rescued it](https://i.ytimg.com/vi/xMZQCcsTHN0/maxresdefault.jpg)](https://www.youtube.com/watch?v=xMZQCcsTHN0)
 
 ## Highlight: save a print that stopped halfway
 
