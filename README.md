@@ -7,6 +7,12 @@ AI workshop assistant for the Snapmaker U1: prepare, slice, cost, print and reco
 
 ![quinde-u1-mcp: an AI workshop assistant for the Snapmaker U1](docs/images/cover.jpg)
 
+## Demo video
+
+A real run on my U1 (2:17): it prepares, slices and costs a 3MF, asks before printing, then rescues a print I stopped halfway.
+
+[![Demo video: my Snapmaker U1 print stopped, AI rescued it](https://i.ytimg.com/vi/5yoE4E3wX2M/maxresdefault.jpg)](https://www.youtube.com/watch?v=5yoE4E3wX2M)
+
 ## Highlight: save a print that stopped halfway
 
 When a print stops, `donde_se_detuvo` reads the printer logs and finds the exact layer, height and toolhead. `generar_parte_superior` then writes a G-code with only the missing layers, moved down to the bed. You print that part and glue it on, instead of starting over.
